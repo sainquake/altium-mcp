@@ -229,11 +229,12 @@ def prepare_diagram(sheet_path, blocks, links, notes):
     return spec, routes
 
 
-async def execute(bridge, exchange_dir, command, spec):
+async def execute(bridge, exchange_dir, command, spec, *, verify_result=None):
     request = exchange_dir / f"{command}_{uuid.uuid4().hex}.txt"
     before = disk_state(spec["sheet_path"])
     write_altium_text(request, "\n".join(f"{k}={json.dumps(str(v), ensure_ascii=False)[1:-1]}" for k, v in spec.items()) + "\n")
     completed = False
+    mutating = bool(spec.get("mutating", spec["count"]))
     try:
         try:
             response = await bridge.execute_command(command, {"spec_file": str(request)})
@@ -251,9 +252,12 @@ async def execute(bridge, exchange_dir, command, spec):
         completed = isinstance(result, dict) and type(result.get("success")) is bool
         if not completed:
             return {"success": False, "error": response.get("error", "invalid native result"), "saved": False,
-                    "outcome_unknown": True, "may_have_partial_changes": bool(spec["count"]), "spec_file": str(request)}
+                    "outcome_unknown": True, "may_have_partial_changes": mutating, "spec_file": str(request)}
         errors = []
-        if result["success"]:
+        if verify_result is not None:
+            if result["success"]:
+                errors.extend(verify_result(result, spec))
+        elif result["success"]:
             if PureWindowsPath(result.get("sheet_path", "")) != PureWindowsPath(spec["sheet_path"]):
                 errors.append("target identity mismatch")
             if result.get("saved") is not False or result.get("applied_count") != spec["count"]:
@@ -321,7 +325,7 @@ async def execute(bridge, exchange_dir, command, spec):
             errors.append("cannot verify target file: " + str(exc))
         result["verification"] = {"passed": result["success"] and not errors, "errors": errors}
         if errors:
-            result.update(success=False, error="diagram readback verification failed", may_have_partial_changes=bool(spec["count"]))
+            result.update(success=False, error="diagram readback verification failed", may_have_partial_changes=mutating)
         return result
     finally:
         if completed:

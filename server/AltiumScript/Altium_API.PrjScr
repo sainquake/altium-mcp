@@ -1224,3 +1224,6 @@ DocumentPath=pcb_component_properties.pas
 
 [Document24]
 DocumentPath=pcb_layers.pas
+
+[Document25]
+DocumentPath=sheet_diagram_style.pas

@@ -410,6 +410,10 @@
       "description": "Add a non-electrical block diagram to an exact SchDoc, in memory only."
     },
     {
+      "name": "style_sheet_diagram",
+      "description": "Inspect and style existing sheet symbols, connectors, links and captions by UID. Verify changes in memory without saving."
+    },
+    {
       "name": "get_schematic_connectivity",
       "description": "Read pin numbers, electrical-end coordinates (mils) and actual compiler nets for one exact .SchDoc in exactly one open PCB project. Never saves sheets."
     },

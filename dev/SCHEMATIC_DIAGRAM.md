@@ -1,11 +1,14 @@
 # Sheet hierarchy and block diagrams
 
-Two tools cover different Altium objects:
+Use these tools to create objects on a sheet.
 
 | Tool | Native objects | Purpose |
 | --- | --- | --- |
 | `edit_sheet_symbols(sheet_path, operations)` | Sheet Symbol, Sheet Entry | Electrical hierarchy referencing child sheets |
 | `draw_block_diagram(sheet_path, blocks, links, notes)` | Rectangle, Polyline, Label | Graphical architecture diagrams |
+
+Use [`style_sheet_diagram`](SHEET_DIAGRAM_STYLE.md) with the returned UIDs to
+change colors, line widths, fonts and caption placement on existing objects.
 
 Existing `edit_schematic` covers components, wires, ports and labels, but cannot
 create these hierarchy objects or free graphical links. `check_schematic` can

@@ -51,6 +51,7 @@ import schematic_cloning
 import schematic_document
 import library_component_properties
 import schematic_diagram
+import sheet_diagram_style
 import symbol_primitives
 import empty_library_component
 import library_view
@@ -187,6 +188,7 @@ MUTATING_COMMANDS = {
     "add_document_to_project", "open_project", "select_project", "close_document", "clone_schematic_components",
     "set_footprint_pad_settings", "edit_footprint_primitives", "set_footprint_properties", "set_footprint_pad_properties", "edit_footprint_model3d",
     "set_schematic_sheet_properties", "save_project", "edit_sheet_symbols", "draw_block_diagram", "set_pcb_component_properties",
+    "style_sheet_diagram",
 }
 
 # Present while a script the MCP launched is stuck (paused in Altium's
@@ -2917,6 +2919,41 @@ async def edit_sheet_symbols(ctx: Context, sheet_path: str, operations: list) ->
         return json.dumps(result, indent=2, ensure_ascii=False)
     except (ValueError, TypeError, OSError) as exc:
         return json.dumps({"success": False, "error": str(exc), "saved": False, "may_have_partial_changes": False})
+
+
+@_tool()
+async def style_sheet_diagram(ctx: Context, sheet_path: str, symbols: Optional[list] = None,
+                              connectors: Optional[list] = None, links: Optional[list] = None,
+                              styles: Optional[dict] = None) -> str:
+    """Read or style existing diagram objects on an exact SchDoc in memory. Never save.
+
+    Omit all targets to inventory objects, UIDs and styles. Each target has
+    unique_id or unique_ids, optional type, style (inline object or named preset
+    from styles), overrides and labels (explicit text targets). Omit style to
+    read selected objects. symbols default to sheet_symbol and may include
+    sheet_name and sheet_filename styles. connectors default to rectangle and
+    also support sheet_entry and port. links default to polyline and also
+    support wire and net_label. Any group accepts type=text for separate labels.
+    Example: symbols=[{"unique_id":"ABC","style":"box","sheet_name":{"font_size":12}}],
+    styles={"box":{"color":"#17375E","area_color":"#DEEAF6","is_solid":true}}.
+
+    Colors are #RRGGBB or native TColor integers. Styles include color, area_color,
+    text_color, is_solid, line_width (0..3), font_name, font_size, font_bold,
+    font_italic, font_underline, font_strikeout, justification (0..8 or center,
+    top_left, etc.), orientation (0..3), is_hidden (sheet captions) as applicable.
+    Only free text and sheet captions accept paired absolute x/y in mils.
+    Ports accept colors only. Font changes can move a port's far endpoint.
+    All targets are preflighted. Returns before, objects, updated_count, native
+    readback verification and Modified flags. No electrical anchor is moved.
+    """
+    try:
+        result = await sheet_diagram_style.execute(
+            altium_bridge, EXCHANGE_DIR, sheet_path, [] if symbols is None else symbols,
+            [] if connectors is None else connectors, [] if links is None else links,
+            {} if styles is None else styles)
+    except (ValueError, TypeError, OSError) as exc:
+        result = {"success": False, "error": str(exc), "saved": False, "may_have_partial_changes": False}
+    return json.dumps(result, indent=2, ensure_ascii=False)
 
 
 @_tool()

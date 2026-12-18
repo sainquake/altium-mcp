@@ -1793,6 +1793,7 @@ begin
        (CommandName <> 'get_pcb_api_constants') and (CommandName <> 'set_footprint_properties') and (CommandName <> 'set_footprint_pad_properties') and (CommandName <> 'edit_footprint_model3d') and (CommandName <> 'set_pcb_component_properties') and
        (CommandName <> 'set_schematic_sheet_properties') and (CommandName <> 'zoom_schematic') and
        (CommandName <> 'edit_sheet_symbols') and (CommandName <> 'draw_block_diagram') and
+       (CommandName <> 'style_sheet_diagram') and
        (CommandName <> 'save_project') and
        (CommandName <> 'create_document') and (CommandName <> 'save_document') and
        (CommandName <> 'open_document') and (CommandName <> 'open_project') and (CommandName <> 'close_document') and
@@ -1907,6 +1908,8 @@ begin
             Result := ExecuteSchematicDocumentCommand(CommandName, RequestData);
         'edit_sheet_symbols', 'draw_block_diagram':
             Result := ExecuteSchematicDiagram(CommandName, RequestData);
+        'style_sheet_diagram':
+            Result := ExecuteSheetDiagramStyle(RequestData);
         'open_project':
             Result := ExecuteOpenProject(RequestData);
         'select_project':
@@ -2206,6 +2209,7 @@ begin
                    (CommandType <> 'get_pcb_api_constants') and (CommandType <> 'set_footprint_properties') and (CommandType <> 'set_footprint_pad_properties') and (CommandType <> 'edit_footprint_model3d') and (CommandType <> 'set_pcb_component_properties') and
                    (CommandType <> 'set_schematic_sheet_properties') and (CommandType <> 'zoom_schematic') and
                    (CommandType <> 'edit_sheet_symbols') and (CommandType <> 'draw_block_diagram') and
+                   (CommandType <> 'style_sheet_diagram') and
                    (CommandType <> 'save_project') then EnsureDesignProjectFocused();
                 Result := ExecuteCommand(CommandType);
                 // Remember an explicitly selected project for later recovery.
