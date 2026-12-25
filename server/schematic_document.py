@@ -27,14 +27,17 @@ def prepare_sheet(sheet_path, sheet_size=None, mode=None):
     return spec
 
 
-def prepare_project(project_path, dry_run=False):
+def prepare_project(project_path, dry_run=False, ignore_virtual_bom=True):
+    if type(ignore_virtual_bom) is not bool:
+        raise ValueError("ignore_virtual_bom must be a boolean")
     if type(dry_run) is not bool:
         raise ValueError("dry_run must be a boolean")
     path = absolute_path(project_path, {".prjpcb", ".libpkg"})
     if not path.is_file():
         raise ValueError("project_path must identify an existing saved project")
     writable_local_path(path)
-    return {"project_path": str(path), "dry_run": "1" if dry_run else "0"}
+    return {"project_path": str(path), "dry_run": str(int(dry_run)),
+            "ignore_virtual_bom": str(int(ignore_virtual_bom))}
 
 
 def disk_state(path):
@@ -47,9 +50,12 @@ def disk_state(path):
 def project_documents(path):
     parser = configparser.ConfigParser(interpolation=None, strict=False)
     parser.read_string(read_altium_text(path))
-    return {str((Path(path).parent / parser[section]["DocumentPath"]).resolve()).casefold()
-            for section in parser.sections() if section.lower().startswith("document")
-            and "DocumentPath" in parser[section]}
+    paths = [str((Path(path).parent / parser[section]["DocumentPath"]).resolve()).casefold()
+             for section in parser.sections() if section.lower().startswith("document")
+             and "DocumentPath" in parser[section]]
+    if len(set(paths)) != len(paths):
+        raise ValueError("duplicate document paths in saved project")
+    return set(paths)
 
 
 async def execute(bridge, exchange_dir, command, spec):
@@ -107,6 +113,13 @@ async def execute(bridge, exchange_dir, command, spec):
             if result.get("saved") is not False:
                 errors.append("source documents must not be saved")
             if project:
+                skipped = result.get("skipped_documents", [])
+                if (not isinstance(skipped, list) or skipped and spec.get("ignore_virtual_bom") != "1"
+                        or any(not isinstance(item, dict) or item.get("reason") != "VirtualBOM"
+                               or not isinstance(item.get("path"), str)
+                               or PureWindowsPath(item["path"]).suffix.casefold() == ".bomdoc"
+                               for item in skipped)):
+                    errors.append("invalid virtual BOM exclusion")
                 if result.get("project_saved") is not (not dry_run):
                     errors.append("project save result mismatch")
                 if not dry_run:

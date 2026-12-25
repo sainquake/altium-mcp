@@ -13,6 +13,7 @@ from altium_files import write_altium_text
 
 
 KINDS = {".schdoc": "SCH", ".pcbdoc": "PCB", ".schlib": "SCHLIB", ".pcblib": "PCBLIB"}
+PROJECT_KINDS = {**KINDS, ".bomdoc": "BOM", ".pcbdwf": "DRAFTSMAN", ".outjob": "OUTPUTJOB"}
 PROJECT_EXTENSIONS = {".prjpcb", ".libpkg"}
 
 
@@ -46,8 +47,9 @@ def writable_local_path(path):
 
 
 def prepare(action, document_path, document_kind=None, project_path=None, dry_run=False):
-    path = absolute_path(document_path, KINDS)
-    kind = KINDS[path.suffix.lower()]
+    kinds = PROJECT_KINDS if action == "add_document_to_project" else KINDS
+    path = absolute_path(document_path, kinds)
+    kind = kinds[path.suffix.lower()]
     spec = {"document_path": str(path), "document_kind": kind}
     if action == "open_document":
         pass  # Native code checks existence only when the exact file is not open.

@@ -102,11 +102,53 @@ begin
     finally P.Free; Sides.Free; Side.Free; end;
 end;
 
+function LCPastePrimitive(Prim: IPCB_Primitive; OX, OY: Integer): String;
+var P, Points: TStringList; I: Integer;
+begin
+    P := TStringList.Create; Points := TStringList.Create;
+    try
+        if Prim.Layer = eTopPaste then AddJSONProperty(P, 'side', 'top')
+        else AddJSONProperty(P, 'side', 'bottom');
+        case Prim.ObjectId of
+            eFillObject:
+            begin
+                AddJSONProperty(P, 'type', 'fill');
+                AddJSONNumber(P,'x1',CoordToMils(Prim.x1Location-OX)*0.0254);
+                AddJSONNumber(P,'y1',CoordToMils(Prim.y1Location-OY)*0.0254);
+                AddJSONNumber(P,'x2',CoordToMils(Prim.x2Location-OX)*0.0254);
+                AddJSONNumber(P,'y2',CoordToMils(Prim.y2Location-OY)*0.0254);
+                AddJSONNumber(P,'rotation',Prim.Rotation);
+            end;
+            eRegionObject:
+            begin
+                AddJSONProperty(P,'type','region');
+                AddJSONInteger(P,'holes',Prim.HoleCount);
+                for I := 0 to Prim.MainContour.Count-1 do
+                    Points.Add('[' + UPFloat(CoordToMils(Prim.MainContour.x[I]-OX)*0.0254) +
+                               ',' + UPFloat(CoordToMils(Prim.MainContour.y[I]-OY)*0.0254) + ']');
+                P.Add('"points":' + BuildJSONArray(Points));
+            end;
+            eTrackObject:
+            begin
+                AddJSONProperty(P,'type','track');
+                AddJSONNumber(P,'x1',CoordToMils(Prim.X1-OX)*0.0254);
+                AddJSONNumber(P,'y1',CoordToMils(Prim.Y1-OY)*0.0254);
+                AddJSONNumber(P,'x2',CoordToMils(Prim.X2-OX)*0.0254);
+                AddJSONNumber(P,'y2',CoordToMils(Prim.Y2-OY)*0.0254);
+                AddJSONNumber(P,'width',CoordToMils(Prim.Width)*0.0254);
+            end;
+            else AddJSONProperty(P,'type','unsupported');
+        end;
+        Result := BuildJSONObject(P);
+    finally P.Free; Points.Free; end;
+end;
+
 function LCPcbRow(Lib: IPCB_Library; Comp: IPCB_LibComponent; Index: Integer; Spec: TStringList): String;
-var Props,Properties,Pads,PadProps,Details: TStringList; Iter: IPCB_GroupIterator; Prim: IPCB_Primitive; Pad: IPCB_Pad;
+var Props,Properties,Pads,PadProps,Details,Paste: TStringList; Iter: IPCB_GroupIterator; Prim: IPCB_Primitive; Pad: IPCB_Pad;
     Count,OtherCopper,OtherApertures,OX,OY: Integer;
 begin
     Props := TStringList.Create; Properties := TStringList.Create; Pads := TStringList.Create; Details := TStringList.Create;
+    Paste := TStringList.Create;
     Count := 0; OtherCopper := 0; OtherApertures := 0; OX := 0; OY := 0;
     if Lib.CurrentComponent<>nil then
         if Lib.CurrentComponent.I_ObjectAddress=Comp.I_ObjectAddress then begin OX := Lib.Board.XOrigin; OY := Lib.Board.YOrigin; end;
@@ -142,6 +184,8 @@ begin
                                (Prim.Layer=eTopSolder) or (Prim.Layer=eBottomSolder) or (Prim.Layer=eTopPaste) or (Prim.Layer=eBottomPaste) then
                             begin
                                 OtherCopper := OtherCopper+1;
+                                if (Prim.Layer=eTopPaste) or (Prim.Layer=eBottomPaste) then
+                                    Paste.Add(LCPastePrimitive(Prim,OX,OY));
                                 if (Prim.Layer=eTopSolder) or (Prim.Layer=eBottomSolder) or (Prim.Layer=eTopPaste) or (Prim.Layer=eBottomPaste) then OtherApertures := OtherApertures+1;
                             end;
                     Prim := Iter.NextPCBObject;
@@ -152,10 +196,11 @@ begin
             begin
                 Props.Add('"pad_details":'+BuildJSONArray(Details)); AddJSONInteger(Props,'other_copper_count',OtherCopper);
                 AddJSONInteger(Props,'other_aperture_count',OtherApertures);
+                Props.Add('"paste_primitives":' + BuildJSONArray(Paste));
             end;
         end;
         Result := BuildJSONObject(Props);
-    finally Props.Free; Properties.Free; Pads.Free; Details.Free; end;
+    finally Props.Free; Properties.Free; Pads.Free; Details.Free; Paste.Free; end;
 end;
 
 function ExecuteGetLibraryComponentsData(Request: TStringList): String;

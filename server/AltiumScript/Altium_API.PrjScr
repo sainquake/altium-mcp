@@ -1227,3 +1227,9 @@ DocumentPath=pcb_layers.pas
 
 [Document25]
 DocumentPath=sheet_diagram_style.pas
+
+[Document26]
+DocumentPath=project_documents.pas
+
+[Document27]
+DocumentPath=board_mechanics.pas

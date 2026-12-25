@@ -20,9 +20,25 @@ begin
     else if Name = 'A4' then Result := eSheetA4;
 end;
 
+procedure CollectProjectMembers(Project: IProject; IgnoreVirtual: Boolean; Sources, Skipped: TStringList);
+var I: Integer; Kind, Path: String;
+begin
+    Sources.Clear;
+    Skipped.Clear;
+    for I := 0 to Project.DM_LogicalDocumentCount - 1 do
+    begin
+        Path := Project.DM_LogicalDocuments(I).DM_FullPath;
+        try Kind := Trim(Project.DM_LogicalDocuments(I).DM_DocumentKind); except Kind := ''; end;
+        if IgnoreVirtual and not SameText(ExtractFileExt(Path), '.BomDoc') and
+           (SameText(Kind, 'VirtualBOM') or ((Kind = '') and SameText(ExtractFileName(Path), 'ActiveBOM.VirtualBOM'))) then
+            Skipped.Add('{"path":"' + JSONEscapeString(Path) + '","reason":"VirtualBOM"}')
+        else Sources.Add(Path);
+    end;
+end;
+
 function ExecuteSchematicDocumentCommand(Command: String; Request: TStringList): String;
 var
-    Spec, Props, Sources: TStringList;
+    Spec, Props, Sources, Skipped: TStringList;
     Path, SpecPath, SizeName, ErrorText, BeforeStates, AfterStates: String;
     PreviousProject: String;
     I, Style, BeforeStyle: Integer;
@@ -34,6 +50,7 @@ begin
     Spec := TStringList.Create;
     Props := TStringList.Create;
     Sources := TStringList.Create;
+    Skipped := TStringList.Create;
     ErrorText := '';
     Path := '';
     Started := False;
@@ -65,8 +82,8 @@ begin
                 AddJSONBoolean(Props, 'project_buffer_found', ClientDoc <> nil);
                 if ClientDoc = nil then begin ErrorText := 'open project buffer is unavailable'; Break; end;
                 AddJSONBoolean(Props, 'project_was_modified', ClientDoc.Modified);
-                for I := 0 to Project.DM_LogicalDocumentCount - 1 do
-                    Sources.Add(Project.DM_LogicalDocuments(I).DM_FullPath);
+                CollectProjectMembers(Project, Spec.Values['ignore_virtual_bom'] = '1', Sources, Skipped);
+                Props.Add('"skipped_documents":' + BuildJSONArray(Skipped));
                 BeforeStates := ExistingOpenDocumentStates(Sources);
                 if Spec.Values['expected_source_count'] <> '' then
                 begin
@@ -192,5 +209,6 @@ begin
         Spec.Free;
         Props.Free;
         Sources.Free;
+        Skipped.Free;
     end;
 end;

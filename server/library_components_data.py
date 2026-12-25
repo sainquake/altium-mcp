@@ -139,6 +139,7 @@ def format_result(result, paths, fields, component_names, offset, limit, validat
                 item["pad_details"] = details
                 item["other_copper_count"] = row["other_copper_count"]
                 item["other_aperture_count"] = row["other_aperture_count"]
+                item["paste_primitives"] = row.get("paste_primitives", [])
         rows.append(item)
     total = result.get("matched_count")
     if type(total) is not int or total < 0:

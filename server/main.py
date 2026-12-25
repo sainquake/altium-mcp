@@ -49,6 +49,8 @@ import document_management
 import document_closing
 import schematic_cloning
 import schematic_document
+import project_documents
+import board_mechanics
 import library_component_properties
 import schematic_diagram
 import sheet_diagram_style
@@ -188,7 +190,7 @@ MUTATING_COMMANDS = {
     "add_document_to_project", "open_project", "select_project", "close_document", "clone_schematic_components",
     "set_footprint_pad_settings", "edit_footprint_primitives", "set_footprint_properties", "set_footprint_pad_properties", "edit_footprint_model3d",
     "set_schematic_sheet_properties", "save_project", "edit_sheet_symbols", "draw_block_diagram", "set_pcb_component_properties",
-    "style_sheet_diagram",
+    "style_sheet_diagram", "add_project_documents", "board_mechanics",
 }
 
 # Present while a script the MCP launched is stuck (paused in Altium's
@@ -2877,17 +2879,18 @@ async def zoom_schematic(ctx: Context, sheet_path: str, mode: str = "all") -> st
 
 
 @_tool()
-async def save_project(ctx: Context, project_path: str, dry_run: bool = False) -> str:
+async def save_project(ctx: Context, project_path: str, dry_run: bool = False, ignore_virtual_bom: bool = True) -> str:
     """Save only one exact OPEN local PrjPcb/LibPkg; never save source documents.
 
-    Saving must be authorized. All sources must exist on disk and be clean.
+    All physical sources must exist on disk and be clean. VirtualBOM records
+    are reported in skipped_documents unless ignore_virtual_bom is false.
     Uses FocusedProject SaveObject after exact focus verification, restores prior
     project focus, checks source states/files and verifies disk membership.
     dry_run=True preflights without saving or changing focus/membership; it does
     not establish that Altium will accept a later real save. No Save All.
     """
     try:
-        spec = schematic_document.prepare_project(project_path, dry_run)
+        spec = schematic_document.prepare_project(project_path, dry_run, ignore_virtual_bom)
         return await schematic_document.execute(altium_bridge, EXCHANGE_DIR, "save_project", spec)
     except (ValueError, TypeError, OSError) as exc:
         return json.dumps({"success": False, "error": str(exc), "saved": False, "project_saved": False, "may_have_partial_changes": False})
@@ -2919,6 +2922,79 @@ async def edit_sheet_symbols(ctx: Context, sheet_path: str, operations: list) ->
         return json.dumps(result, indent=2, ensure_ascii=False)
     except (ValueError, TypeError, OSError) as exc:
         return json.dumps({"success": False, "error": str(exc), "saved": False, "may_have_partial_changes": False})
+
+
+@_tool()
+async def place_mechanical_geometry(ctx: Context, board_path: str, layer: str | int,
+                                    tracks: Optional[list] = None, arcs: Optional[list] = None,
+                                    circles: Optional[list] = None, width_mm: float = 0.3,
+                                    enable_layer: bool = True, dry_run: bool = False) -> str:
+    """Draw free mechanical tracks, arcs and circles on an exact open PcbDoc without saving.
+
+    Mechanical 1..16. Points [x,y] in mm relative to board origin. Tracks use
+    start/end, circles center/radius_mm, arcs also start_angle/end_angle in
+    counterclockwise degrees. Each may override width_mm. Reuses exact matches.
+    """
+    return await board_mechanics.execute(altium_bridge, EXCHANGE_DIR, board_path, "draw", layer, dry_run,
+        tracks=tracks, arcs=arcs, circles=circles, width_mm=width_mm, enable_layer=enable_layer)
+
+
+@_tool()
+async def define_board_shape_from_layer(ctx: Context, board_path: str, layer: str | int,
+                                        use_centerline: bool = True, rebuild_board_regions: bool = True,
+                                        dry_run: bool = False) -> str:
+    """Set Board Shape from one closed track/arc centerline loop on Mechanical 1..16.
+
+    Requires an exact open single-stack rigid PcbDoc. Preserves arcs, layer
+    graphics and origin. Only use_centerline=True is supported. Never saves.
+    """
+    return await board_mechanics.execute(altium_bridge, EXCHANGE_DIR, board_path, "define", layer, dry_run,
+        use_centerline=use_centerline, rebuild_board_regions=rebuild_board_regions)
+
+
+@_tool()
+async def create_board_outline(ctx: Context, board_path: str, width_mm: float, height_mm: float,
+                               corner_radius_mm: float = 0, mechanical_layer: str | int = "Mechanical 2",
+                               line_width_mm: float = 0.3, origin: str | list = "bottom_left",
+                               define_board_shape: bool = True, dry_run: bool = False) -> str:
+    """Draw an exact rectangular or rounded perimeter in mm on an open PcbDoc.
+
+    Anchor bottom_left or center at existing origin, or pass lower-left [x,y].
+    Radius must be less than half the smaller size. By default also set Board
+    Shape and rebuild the single rigid stack region. No origin change or save.
+    """
+    return await board_mechanics.execute(altium_bridge, EXCHANGE_DIR, board_path, "create", mechanical_layer,
+        dry_run, width_mm=width_mm, height_mm=height_mm, corner_radius_mm=corner_radius_mm,
+        line_width_mm=line_width_mm, origin=origin, define_board_shape=define_board_shape)
+
+
+@_tool(read_only=True)
+async def verify_board_outline(ctx: Context, board_path: str, mechanical_layer: str | int = "Mechanical 2",
+                               tolerance_mm: float = 0.001, check_board_regions: bool = True) -> str:
+    """Compare mechanical centerlines, Board Shape and stack contour on an open PcbDoc.
+
+    Returns valid, mismatches, bounds, counts, max deviation and separate arc
+    tessellation error. A completed check may have valid=false. Never edits.
+    """
+    return await board_mechanics.execute(altium_bridge, EXCHANGE_DIR, board_path, "verify", mechanical_layer,
+        tolerance_mm=tolerance_mm, check_board_regions=check_board_regions)
+
+
+@_tool()
+async def place_mounting_holes(ctx: Context, board_path: str, positions: list, drill_mm: float, pad_mm: float,
+                               plated: bool = True, solder_mask_expansion_mm: float = 0.05, locked: bool = True,
+                               net: str = "", designator_prefix: str = "MH", dry_run: bool = False,
+                               clearance_mm: float = 0.0) -> str:
+    """Place round free Multi-Layer pads at [x,y] points in mm from an open board's origin.
+
+    Checks edge clearance, object bounds, name collisions, batch conflicts and
+    existing net. NPTH requires empty net and pad_mm >= drill_mm. Reuses exact
+    pads. Applies manual mask expansion without saving. Run full DRC separately.
+    """
+    return await board_mechanics.execute(altium_bridge, EXCHANGE_DIR, board_path, "holes", dry_run=dry_run,
+        positions=positions, drill_mm=drill_mm, pad_mm=pad_mm, plated=plated,
+        solder_mask_expansion_mm=solder_mask_expansion_mm, locked=locked, net=net,
+        designator_prefix=designator_prefix, clearance_mm=clearance_mm)
 
 
 @_tool()
@@ -3242,7 +3318,9 @@ async def verify_library_roundtrip(ctx: Context, library_paths: str | list[str],
 async def validate_library_components(ctx: Context, library_paths: str | list[str],
                                        component_names: Optional[list[str]] = None,
                                        rules: Optional[dict] = None, pad_roles: Optional[list[dict]] = None,
-                                       offset: int = 0, limit: int = 50, max_issues: int = 500) -> str:
+                                       offset: int = 0, limit: int = 50, max_issues: int = 500,
+                                       check_paste_apertures: bool = True, check_thermal_pad_windows: bool = True,
+                                       check_through_hole_paste: bool = True, paste_baseline: Optional[list] = None) -> str:
     """Validate SchLib/PcbLib buffers without edits, compilation or saves.
 
     Paths/names/pages follow get_library_components_data. Checks required symbol
@@ -3270,10 +3348,16 @@ async def validate_library_components(ctx: Context, library_paths: str | list[st
     coverage. success means execution, valid is false on errors, null when
     incomplete, true only for fully checked selection. max_issues caps output,
     not analysis/counts. Dirty buffers, selections, views and disk are preserved.
+    Paste checks distinguish native apertures from separate paste windows and
+    report union coverage, overlap, overhang, drill intersections and rule
+    dependencies. Pass paste_settings as paste_baseline on the same selection
+    after reopening to compare actual modes, caches and expansions.
     See dev/LIBRARY_VALIDATION.md for defaults, scope and examples.
     """
     return await library_validation.execute(altium_bridge, EXCHANGE_DIR, library_paths, component_names,
-                                            rules, pad_roles, offset, limit, max_issues)
+                                            rules, pad_roles, offset, limit, max_issues,
+                                            check_paste_apertures, check_thermal_pad_windows,
+                                            check_through_hole_paste, paste_baseline)
 
 
 @_tool(read_only=True)
@@ -3556,7 +3640,7 @@ async def save_document(ctx: Context, document_path: str, dry_run: bool = False)
 async def add_document_to_project(ctx: Context, project_path: str, document_path: str) -> str:
     """Add one exact document to an exact OPEN .PrjPcb or .LibPkg, in memory only.
 
-    Supports SchDoc/PcbDoc/SchLib/PcbLib; LibPkg supports libraries only. The source
+    Supports SchDoc/PcbDoc/SchLib/PcbLib/BomDoc/PCBDwf/OutJob. LibPkg supports libraries only. The source
     must exist on disk or be an open named unsaved document. Idempotent when already
     included. Does not depend on project focus, compile, save documents or save the
     project. Project membership must later be saved explicitly in Altium to persist.
@@ -3564,6 +3648,20 @@ async def add_document_to_project(ctx: Context, project_path: str, document_path
     """
     return await document_management.execute(altium_bridge, EXCHANGE_DIR, "add_document_to_project",
                                              document_path, project_path=project_path)
+
+
+@_tool()
+async def add_project_documents(ctx: Context, project_path: str, document_paths: list[str],
+                                save_project: bool = False, dry_run: bool = False) -> str:
+    """Preflight and add existing files to an exact open project by absolute path.
+
+    PrjPcb accepts SchDoc, PcbDoc, SchLib, PcbLib, BomDoc, PCBDwf and OutJob.
+    LibPkg accepts libraries only. Reports planned, added, already_present,
+    rejected and actual source_paths. Optional save_project writes only the
+    project after checking clean sources. dry_run never adds or saves.
+    """
+    return json.dumps(await project_documents.execute(altium_bridge, EXCHANGE_DIR, project_path,
+                                                      document_paths, save_project, dry_run), ensure_ascii=False)
 
 
 async def _edit_schematic_actions(ctx: Context, sheet_path: str, operations: list, unit: str = "mil",

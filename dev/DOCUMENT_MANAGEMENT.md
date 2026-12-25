@@ -17,8 +17,12 @@ The following tools now cover explicit file creation, saving and project inclusi
 | `save_document(document_path, dry_run=False)` | Save only that exact open document to its assigned filename. |
 | [`close_document(document_path, require_clean=True)`](CLOSE_DOCUMENT.md) | Close one exact editor or PrjPcb/LibPkg, checking unsaved changes first; never save. |
 | `add_document_to_project(project_path, document_path)` | Include one document in one exact open project, without saving either. |
+| [`add_project_documents`](BOARD_MECHANICS.md) | Add existing paths after full batch preflight. Optionally save the project alone. |
 
-Supported documents: `.SchDoc` / `SCH`, `.PcbDoc` / `PCB`, `.SchLib` / `SCHLIB`,
+Both membership tools also accept BomDoc, PCBDwf and OutJob for PrjPcb.
+LibPkg accepts libraries only.
+
+Creation and saving support `.SchDoc` / `SCH`, `.PcbDoc` / `PCB`, `.SchLib` / `SCHLIB`,
 `.PcbLib` / `PCBLIB`. Paths are absolute Windows paths; parent directories must
 already exist. Creation/saving require local storage, including rejection of
 mapped network drives. Read-only targets are rejected. Document kind is inferred

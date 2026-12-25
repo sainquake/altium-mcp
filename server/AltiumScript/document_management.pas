@@ -21,6 +21,16 @@ begin
     end;
 end;
 
+function ProjectMemberKind(Path: String): String;
+begin
+    Result := DocumentKindForPath(Path);
+    case LowerCase(ExtractFileExt(Path)) of
+        '.bomdoc': Result := 'BOM';
+        '.pcbdwf': Result := 'DRAFTSMAN';
+        '.outjob': Result := 'OUTPUTJOB';
+    end;
+end;
+
 function DocumentProject(Path: String): IProject;
 var
     I, Matches: Integer;
@@ -84,7 +94,8 @@ begin
         DryRun := Spec.Values['dry_run'] = '1';
         try
           repeat
-            if (Kind = '') or (DocumentKindForPath(Path) <> Kind) then
+            if (Kind = '') or (ProjectMemberKind(Path) <> Kind) or
+                ((Action <> 'add_document_to_project') and (DocumentKindForPath(Path) <> Kind)) then
                 begin ErrorText := 'unsupported document kind or extension mismatch'; Break; end;
             if not DirectoryExists(ExtractFilePath(Path)) then
                 begin ErrorText := 'parent directory does not exist'; Break; end;
@@ -92,7 +103,8 @@ begin
             AlreadyOpen := Doc <> nil;
             if Doc <> nil then
             begin
-                if (NormalizedPath(Doc.FileName) <> NormalizedPath(Path)) or (UpperCase(Doc.Kind) <> Kind) then
+                if (NormalizedPath(Doc.FileName) <> NormalizedPath(Path)) or
+                   ((DocumentKindForPath(Path) <> '') and (UpperCase(Doc.Kind) <> Kind)) then
                     begin ErrorText := 'open document identity does not match requested path and kind'; Break; end;
                 WasModified := Doc.Modified;
             end;
@@ -163,6 +175,8 @@ begin
             end
             else if Action = 'add_document_to_project' then
             begin
+                if SameText(ExtractFileExt(ProjectPath), '.LibPkg') and (Kind <> 'SCHLIB') and (Kind <> 'PCBLIB') then
+                    begin ErrorText := 'LibPkg targets support library documents only'; Break; end;
                 if (LowerCase(ExtractFileExt(ProjectPath)) <> '.prjpcb') and
                    (LowerCase(ExtractFileExt(ProjectPath)) <> '.libpkg') then
                     begin ErrorText := 'target must be a PrjPcb or LibPkg'; Break; end;

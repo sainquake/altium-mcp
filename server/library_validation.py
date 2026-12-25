@@ -8,6 +8,7 @@ import re
 from urllib.parse import urlsplit
 
 import library_components_data as reader
+import library_paste
 from pcb_layers import canonical_name
 from library_geometry import EPS, annular_ring, gap, hole_shape, pad_shape
 from schematic_document import disk_state
@@ -169,12 +170,18 @@ def symbol_checks(row, rules, check):
     check.result["pin_count"]=len(row["pins"])
 
 
-def footprint_checks(row, rules, roles, check):
+def footprint_checks(row, rules, roles, check, paste_flags=(True, True, True)):
     pads=row["pad_details"];check.result["pad_count"]=len(pads)
     if not pads:
         check.add("footprint_no_pads","Footprint contains no pads")
-    if row["other_copper_count"]:
-        check.defer("nonpad_copper_unchecked","Non-pad copper/mask/paste objects are outside pad-pair geometry checks",count=row["other_copper_count"])
+    nonpad = row["other_copper_count"] - len(row.get("paste_primitives", []))
+    if nonpad:
+        check.defer("nonpad_copper_unchecked","Non-pad copper/mask objects are outside pad-pair geometry checks",count=nonpad)
+    if len(pads) <= 700:
+        try:
+            library_paste.analyze(row, rules, check, paste_flags)
+        except ValueError as exc:
+            check.defer("paste_geometry_incomplete", str(exc))
     if len(pads)>700:
         check.defer("geometry_limit","More than 700 physical pads; pair geometry deferred",pad_count=len(pads))
     copper={side:[] for side in ("top","middle","bottom")};apertures={kind:{side:[] for side in ("top","bottom")} for kind in ("mask","paste")}
@@ -228,6 +235,8 @@ def footprint_checks(row, rules, roles, check):
             if side_name=="middle":
                 continue
             for kind in ("mask","paste"):
+                if kind == "paste" and not paste_flags[2 if pad["hole_size_mm"] > EPS else 0]:
+                    continue
                 mode=pad["settings"][kind+"_mode"]
                 if kind=="mask" and pad["tenting_"+side_name]:
                     if role=="electrical" and pad["hole_size_mm"]<=EPS:
@@ -252,6 +261,10 @@ def footprint_checks(row, rules, roles, check):
                 aperture=pad_shape(pad,side,expansion)
                 if aperture is None:
                     if kind=="paste" and not paste_required:
+                        continue
+                    if kind == "paste" and paste_flags[1] and any(
+                            w["pad_index"] == index and w["side"] == side_name
+                            for w in check.result.get("paste_windows", [])):
                         continue
                     if row.get("other_aperture_count",0):
                         check.defer(kind+"_custom_apertures","Collapsed pad aperture may be replaced by separate mask/paste geometry",**target)
@@ -353,7 +366,7 @@ def mapping_checks(symbol, footprints, rules, roles, check):
     check.result["models_checked"]=checked
 
 
-def analyze(rows, footprints, rules, roles, max_issues):
+def analyze(rows, footprints, rules, roles, max_issues, paste_flags=(True, True, True)):
     components=[];dependencies=[];remaining=max_issues
     roots={identity(r) for r in rows}
     extra=[r for r in footprints if identity(r) not in roots]
@@ -362,7 +375,7 @@ def analyze(rows, footprints, rules, roles, max_issues):
         if row["library_kind"]=="SCHLIB":
             symbol_checks(row,rules,check);mapping_checks(row,footprints,rules,roles,check)
         else:
-            footprint_checks(row,rules,roles,check)
+            footprint_checks(row,rules,roles,check,paste_flags)
         result=check.finish()
         (components if identity(row) in roots else dependencies).append(result)
         remaining=max(0,remaining-len(result["issues"]))
@@ -376,8 +389,14 @@ def analyze(rows, footprints, rules, roles, max_issues):
 
 
 async def execute(bridge, exchange_dir, library_paths, component_names=None, rules=None, pad_roles=None,
-                  offset=0, limit=50, max_issues=500):
+                  offset=0, limit=50, max_issues=500, check_paste_apertures=True,
+                  check_thermal_pad_windows=True, check_through_hole_paste=True, paste_baseline=None):
     try:
+        paste_flags = check_paste_apertures, check_thermal_pad_windows, check_through_hole_paste
+        if any(type(flag) is not bool for flag in paste_flags):
+            raise ValueError("Paste check flags must be booleans")
+        if paste_baseline is not None:
+            library_paste.validate_baseline(paste_baseline)
         paths,profile,roles=prepare(library_paths,component_names,rules,pad_roles,offset,limit,max_issues)
         before={p:disk_state(p) for p in paths}
     except (ValueError,TypeError,OSError) as exc:
@@ -409,13 +428,22 @@ async def execute(bridge, exchange_dir, library_paths, component_names=None, rul
                         break
                     page_offset=data["next_offset"]
         footprints=list({identity(r):r for r in footprints}.values())
-        result=analyze(rows,footprints,profile,roles,max_issues)
+        result=analyze(rows,footprints,profile,roles,max_issues,paste_flags)
+        if any(paste_flags) or paste_baseline is not None:
+            result["paste_settings"] = [s for row in footprints for s in library_paste.settings(row)]
+        if paste_baseline is not None:
+            differences = library_paste.compare_settings(paste_baseline, result["paste_settings"])
+            result["paste_comparison"] = dict(matches=not differences, count=len(differences),
+                                              differences=differences[:max_issues])
+            if differences:
+                result["valid"] = False
+                result["issue_counts"]["error"] = result["issue_counts"].get("error", 0) + len(differences)
         result.update(success=all(c.get("success",False) for c in calls),saved=False,rules=profile,
                       matched_count=read.get("matched_count",0),returned_count=len(rows),offset=offset,limit=limit,
                       has_more=read.get("has_more",False),next_offset=read.get("next_offset"),missing_names=read.get("missing_names",[]),
                       libraries=read.get("libraries",[]),read_errors=[dict(error=c.get("error"),libraries=c.get("library_errors",[]),components=c.get("component_errors",[]),verification=c.get("verification")) for c in calls if not c.get("success")],
                       dependency_footprint_count=len(footprints),native_call_count=len(calls),view_restored=all(c.get("view_restored") for c in calls),
-                      geometry_scope="Concentric legacy standard pad lands; top/middle/bottom stacks; pad-pair geometry only")
+                      geometry_scope="Concentric standard lands, pad pairs and supported standalone paste polygons")
         result["complete"]=bool(read.get("complete")) and result["success"] and result["validation_complete"]
         if not result["success"] or not read.get("complete"):
             result["validation_complete"]=False

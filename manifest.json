@@ -399,7 +399,31 @@
     },
     {
       "name": "save_project",
-      "description": "Save only one exact OPEN local PrjPcb/LibPkg; never save source documents."
+      "description": "Save only the exact open local project. Report ignored virtual BOM records and verify physical sources."
+    },
+    {
+      "name": "add_project_documents",
+      "description": "Preflight a batch of project members, add missing paths and optionally save only the project."
+    },
+    {
+      "name": "place_mechanical_geometry",
+      "description": "Draw tracks, arcs and circles in mm on a mechanical layer of an exact open PcbDoc."
+    },
+    {
+      "name": "define_board_shape_from_layer",
+      "description": "Build an exact Board Shape from one closed mechanical centerline loop and synchronize the stack region."
+    },
+    {
+      "name": "create_board_outline",
+      "description": "Create a rectangular or rounded mechanical outline and optionally set the board shape."
+    },
+    {
+      "name": "verify_board_outline",
+      "description": "Compare mechanical centerlines, Board Shape and the layer stack region without editing."
+    },
+    {
+      "name": "place_mounting_holes",
+      "description": "Place verified free plated or NPTH Multi-Layer pads on an exact open PcbDoc."
     },
     {
       "name": "edit_sheet_symbols",
@@ -431,7 +455,7 @@
     },
     {
       "name": "validate_library_components",
-      "description": "Validate SchLib/PcbLib buffers without edits, compilation or saves."
+      "description": "Validate symbols and footprints, including paste window coverage, drill intersections and reopened pad settings."
     },
     {
       "name": "get_library_components_data",
@@ -479,7 +503,7 @@
     },
     {
       "name": "add_document_to_project",
-      "description": "Add one exact document to an exact OPEN .PrjPcb or .LibPkg, in memory only."
+      "description": "Add a source, library, BOM, Draftsman document or OutJob to an open project. LibPkg accepts libraries only."
     },
     {
       "name": "set_pcb_component_properties",

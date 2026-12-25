@@ -115,6 +115,56 @@ Pin existence is evaluated across the symbol's stored parts/modes. This is
 library-map validation; it does not establish net assignment of a placed
 component, project compilation, ERC, actual signal identity or datasheet pinout.
 
+## Paste windows and reopened settings
+
+Three independent keyword arguments default to true.
+
+- `check_paste_apertures` evaluates native surface-mount pad apertures.
+- `check_thermal_pad_windows` clips separate Top/Bottom Paste geometry to
+  same-side copper. Pads under standalone windows are candidates regardless
+  of pad name. `paste_windows` reports the union area and coverage percentage,
+  overlap and overhang in square millimetres. `windows` measures standalone
+  primitives. `effective` includes the native aperture when resolved. It is
+  null for an unresolved rule or unsupported native boundary.
+- `check_through_hole_paste` reports enabled drilled-pad apertures and separate
+  paste windows over drills, including NPTH. A manual expansion of zero
+  means nominal land size. A rule mode requires an explicit board assumption.
+
+Supported windows include rotated fills, simple region contours and round-ended
+tracks. Clipping uses polygon slices and counts overlapping areas once.
+Round profiles use 128 segments per circle. Unsupported shapes, regions with
+holes and excessive polygon complexity give incomplete coverage. This check
+does not run PCB rules, render fabrication files or prescribe a paste ratio.
+
+Save the returned `paste_settings` as a baseline for the same selection.
+After a separately authorized save and reopen, compare the live values.
+
+```python
+before = validate_library_components(path, component_names=["QFN", "Connector"])
+# After the separate close and reopen
+after = validate_library_components(
+    path, component_names=["QFN", "Connector"], paste_baseline=before["paste_settings"]
+)
+```
+
+`paste_comparison` reports differences in pad membership, mode, native cache
+and expansion. Match by library path, footprint and pad name, using ordinal
+order for repeated names. Changes make `valid` false. The validator itself
+never saves, closes or reloads a library. Use the same names, page and linked
+libraries for both reads.
+
+The [live harness](BOARD_MECHANICS.md) compared 102 pad records in a disposable
+SQ-T1S-ETH library copy. Two QFN footprints each used nine Top Paste fills.
+The exposed pads measured 64.92% and 64.37% coverage with no overlap or
+overhang. All 102 settings matched after a clean reopen. Rule-dependent
+apertures remained unresolved without board assumptions.
+
+The separate `persistence` case set the expansion on pads 1 and 2 of
+`MOLEX_70551-0036` to -0.15 mm in a test copy. AD24 retained manual mode
+after save and reopen but returned 0 mm for both expansions. Two unnamed
+pads also changed cache validity from 1 to 0. The comparison returned all
+four differences and `valid=false`. A mode-only check misses this reset.
+
 ## Geometry, mask and paste coverage
 
 All reported distances are **mm**, except explicit pin fields in mils.
@@ -140,18 +190,16 @@ Edge comparisons allow 0.00006 mm for combined 0.001 mil export rounding.
   apertures, insufficient mask web/paste separation, excessive positive paste
   growth and tented electrical SMD pads are reported. Disabled SMD apertures
   and enabled through-hole paste produce intent-review warnings.
-  A manual cache not marked Manual is deferred. Separate mask/paste primitives
-  can replace a suppressed pad aperture, so that case is deferred for custom
-  aperture inspection rather than treated as a confirmed missing opening.
+  A manual cache not marked Manual is deferred. Supported standalone paste
+  windows can replace a collapsed pad aperture. See the window checks below.
 - Rule-driven expansion has no portable resolved board value in a library.
   It is deferred unless `rule_mask_expansion_mm` / `rule_paste_expansion_mm`
   are supplied. These values are explicit caller assumptions, not extracted
   dominant PCB rules. Tented solder-mask sides produce no opening.
 
 The geometry scope is **concentric legacy standard pad lands**. The tool does
-not reconstruct pad offsets, modern custom pad/mask/paste contours, custom
-stencil windows, paste-area ratios or every layer of Full Stack pads. Full
-stacks, unsupported shapes, additional non-pad copper/mask/paste objects and
+not reconstruct pad offsets, modern custom pad stacks or every layer of
+Full Stack pads. Full stacks, unsupported shapes, extra non-pad copper/mask objects and
 unresolved rule values are flagged. Pair checks are deferred above 700 physical
 pads per footprint. Native board DRC and manufacturer/datasheet review remain
 outside this tool's result. A `pass` applies to the reported representation
